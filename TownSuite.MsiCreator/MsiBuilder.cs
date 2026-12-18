@@ -60,7 +60,7 @@ namespace TownSuite.MsiCreator
                 };
             }
 
-            string installDir = _config.Scope == InstallScope.perUser
+            string installDir = _config.Scope == InstallScopeKind.perUser
                 ? $@"%LocalAppData%\{_config.CompanyName}\{_config.ProductName}"
                 : $@"%ProgramFiles%\{_config.CompanyName}\{_config.ProductName}";
 
@@ -80,13 +80,13 @@ namespace TownSuite.MsiCreator
                 GUID = Guid.Parse(_config.ProductGuid),
                 Version = Version.Parse(_config.ProductVersion),
                 UI = WUI.WixUI_InstallDir,
-                Platform = _config.Platform,
+                Platform = ToWixPlatform(_config.Platform),
 
                 // Set InstallScope based on ALLUSERS property
 #if NET8_0_OR_GREATER
-                Scope = _config.Scope
+                Scope = ToWixScope(_config.Scope)
 #elif NET48
-                InstallScope = _config.Scope
+                InstallScope = ToWixScope(_config.Scope)
 #endif
             };
 
@@ -121,6 +121,29 @@ namespace TownSuite.MsiCreator
             {
                 string wxsFilepath = Compiler.BuildWxs(project);
                 Console.WriteLine(wxsFilepath);
+            }
+        }
+
+        private static Platform ToWixPlatform(TargetPlatform platform)
+        {
+            switch (platform)
+            {
+                case TargetPlatform.x86: return Platform.x86;
+                case TargetPlatform.arm64: return Platform.arm64;
+                default: return Platform.x64;
+            }
+        }
+
+        private static InstallScope ToWixScope(InstallScopeKind scope)
+        {
+            switch (scope)
+            {
+                case InstallScopeKind.perUser: return InstallScope.perUser;
+                case InstallScopeKind.perMachine: return InstallScope.perMachine;
+#if NET8_0_OR_GREATER
+                case InstallScopeKind.perUserOrMachine: return InstallScope.perUserOrMachine;
+#endif
+                default: throw new ArgumentException($"Install scope {scope} is not supported by this build.");
             }
         }
 

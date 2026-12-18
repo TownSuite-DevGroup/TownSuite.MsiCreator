@@ -39,3 +39,30 @@ jobs:
         path: |
           TownSuite.MsiCreator/bin/Release/net48
         retention-days: 1
+
+  linux-build:
+    runs-on: ubuntu-latest
+    env:
+      NFPM_VERSION: 2.49.2
+    steps:
+    - uses: actions/checkout@v4
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 8.0.x
+    - name: Install nfpm
+      run: |
+        curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" | sudo tar xz -C /usr/local/bin nfpm
+        nfpm --version
+    - name: Build the cross-platform tool
+      run: dotnet build TownSuite.MsiCreator/TownSuite.MsiCreator.csproj -c Release -f net8.0
+    # The nfpm tests, including real msi and msix builds. The rest of the suite runs on Windows above.
+    - name: Test nfpm backend
+      run: dotnet test TownSuite.MsiCreator.Tests/TownSuite.MsiCreator.Tests.csproj -c Release --filter "FullyQualifiedName~NfpmBuilderTests"
+    - name: Archive net8.0 cross-platform artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: anycpu-net8.0
+        path: |
+          TownSuite.MsiCreator/bin/Release/net8.0
+        retention-days: 1
