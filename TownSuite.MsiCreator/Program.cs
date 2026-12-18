@@ -4,14 +4,11 @@
 // The output MSI will be placed in the specified output directory.
 // The project is configured with a unique GUID for identification.
 // The WiX project is built using the WixSharp library, which simplifies the creation of MSI installers in C#.
+// With -MsiBackend nfpm, or -OutputType msix, goreleaser's nFPM builds the package instead (no WiX; runs on Linux).
 // The project includes a main executable and a manual file in the documentation directory.
 using System;
-using System.Configuration;
-using System.Linq;
 using System.Threading.Tasks;
 using TownSuite.MsiCreator;
-using WixSharp;
-using WixSharp.CommonTasks;
 
 class Program
 {
@@ -67,13 +64,13 @@ class Program
                 switch (platform)
                 {
                     case "x64":
-                        config.Platform = Platform.x64;
+                        config.Platform = TargetPlatform.x64;
                         break;
                     case "x86":
-                        config.Platform = Platform.x86;
+                        config.Platform = TargetPlatform.x86;
                         break;
                     case "arm64":
-                        config.Platform = Platform.arm64;
+                        config.Platform = TargetPlatform.arm64;
                         break;
                     default:
                         throw new ArgumentException("Invalid platform specified. Use x64, x86, or arm64.");
@@ -86,11 +83,39 @@ class Program
             else if (string.Equals(args[i], "-OutputType", StringComparison.OrdinalIgnoreCase))
             {
                 config.OutputType = args[i + 1].ToLower();
-                if (config.OutputType != "msi" && config.OutputType != "wxs" && config.OutputType != "exe")
+                if (config.OutputType != "msi" && config.OutputType != "wxs" && config.OutputType != "exe" && config.OutputType != "msix")
                 {
-                    Console.WriteLine("Invalid output type specified. Use 'msi', 'wxs', or 'exe'.");
+                    Console.WriteLine("Invalid output type specified. Use 'msi', 'wxs', 'exe' or 'msix'.");
                     Environment.Exit(1);
                 }
+            }
+            else if (string.Equals(args[i], "-MsiBackend", StringComparison.OrdinalIgnoreCase))
+            {
+                config.MsiBackend = args[i + 1].ToLowerInvariant();
+            }
+            else if (string.Equals(args[i], "-NfpmPath", StringComparison.OrdinalIgnoreCase))
+            {
+                config.NfpmPath = args[i + 1];
+            }
+            else if (string.Equals(args[i], "-InstallDir", StringComparison.OrdinalIgnoreCase))
+            {
+                config.InstallDir = args[i + 1];
+            }
+            else if (string.Equals(args[i], "-ShortcutIcon", StringComparison.OrdinalIgnoreCase))
+            {
+                config.ShortcutIcon = args[i + 1];
+            }
+            else if (string.Equals(args[i], "-Logo", StringComparison.OrdinalIgnoreCase))
+            {
+                config.Logo = args[i + 1];
+            }
+            else if (string.Equals(args[i], "-SignPfx", StringComparison.OrdinalIgnoreCase))
+            {
+                config.SignPfx = args[i + 1];
+            }
+            else if (string.Equals(args[i], "-TimestampUrl", StringComparison.OrdinalIgnoreCase))
+            {
+                config.TimestampUrl = args[i + 1];
             }
             else if (string.Equals(args[i], "-UrlInfoAbout", StringComparison.OrdinalIgnoreCase))
             {
@@ -121,25 +146,25 @@ class Program
                 string scope = args[i + 1].ToLower();
                 if (scope == "peruser")
                 {
-                    config.Scope = InstallScope.perUser;
+                    config.Scope = InstallScopeKind.perUser;
                 }
                 else if (scope == "permachine")
                 {
-                    config.Scope = InstallScope.perMachine;
+                    config.Scope = InstallScopeKind.perMachine;
                 }
 #if NET8_0_OR_GREATER
                 else if (scope == "peruserormachine")
                 {
-                    config.Scope = InstallScope.perUserOrMachine;
+                    config.Scope = InstallScopeKind.perUserOrMachine;
                 }
 #endif
                 else
                 {
 #if NET8_0_OR_GREATER
-                    config.Scope = InstallScope.perUserOrMachine;
+                    config.Scope = InstallScopeKind.perUserOrMachine;
                     Console.WriteLine("Invalid install scope specified. Defaulting to 'perUserOrMachine'.");
 #else
-                    config.Scope = InstallScope.perUser;
+                    config.Scope = InstallScopeKind.perUser;
                     Console.WriteLine("Invalid install scope specified. Defaulting to 'perUser'.");
 #endif
                 }
@@ -171,10 +196,20 @@ class Program
                 var nsisBuilder = new NsisBuilder(config);
                 nsisBuilder.Build();
             }
+            else if (config.UsesNfpm)
+            {
+                var nfpmBuilder = new NfpmBuilder(config);
+                nfpmBuilder.Build();
+            }
             else
             {
+#if NO_WIXSHARP
+                // Config.IsValid rejects the WixSharp backend in this build.
+                throw new InvalidOperationException("This build of msicreator has no WixSharp.");
+#else
                 var msiBuilder = new MsiBuilder(config);
                 msiBuilder.Build();
+#endif
             }
         }
     }
@@ -188,7 +223,18 @@ class Program
         Console.WriteLine("  -SrcZip <Path> : Same as -Src (kept for existing callers).");
         Console.WriteLine("  -Platform <x64|x86|arm64> : Specify the platform for the MSI (default is x64).");
         Console.WriteLine("  -LicenseFile <LicenseFilePath> : Path to the license file (default is 'LicenseTemplate.rtf').");
-        Console.WriteLine("  -OutputType <msi|wxs|exe> : Specify the output type (default is 'msi'; exe builds an NSIS installer).");
+        Console.WriteLine("  -OutputType <msi|wxs|exe|msix> : Specify the output type (default is 'msi'; exe builds an NSIS installer; msix uses nfpm).");
+        Console.WriteLine("  -MsiBackend <wixsharp|nfpm> : What builds the msi (default 'wixsharp' on Windows builds, 'nfpm' on the cross-platform build).");
+        Console.WriteLine("                nfpm (https://nfpm.goreleaser.com, 2.49 or later) needs no WiX or Windows. Differences from wixsharp:");
+        Console.WriteLine("                installs to %ProgramFiles%\\<InstallDir> or %LOCALAPPDATA%\\Programs\\<InstallDir>, a minimal install wizard");
+        Console.WriteLine("                with no folder choice, no perUserOrMachine scope (per-machine is used), no -SideBySide, and no");
+        Console.WriteLine("                service delayed start or restart-on-failure.");
+        Console.WriteLine("  -NfpmPath <Path> : The nfpm executable (default: NFPM_PATH, then next to msicreator, then the PATH).");
+        Console.WriteLine("  -InstallDir <Folder> : nfpm install folder name (default: the product name). 'Company\\Product' needs an nfpm release with goreleaser/nfpm#1242.");
+        Console.WriteLine("  -ShortcutIcon <Path|none> : nfpm msi shortcut icon, an exe or dll with icon resources (default: the main executable if it has an icon).");
+        Console.WriteLine("  -Logo <Png> : msix package and tile logo (required for -OutputType msix).");
+        Console.WriteLine("  -SignPfx <Path> : nfpm: sign the msi or msix with this PFX. Its password is read from the NFPM_PASSPHRASE environment variable.");
+        Console.WriteLine("  -TimestampUrl <URL> : nfpm msi: RFC 3161 timestamp server for the signature.");
         Console.WriteLine("  -UrlInfoAbout <URL> : URL for the 'Info About' link in the Control Panel.");
         Console.WriteLine("  -UrlUpdateInfo <URL> : URL for the 'Update Info' link in the Control Panel.");
         Console.WriteLine("  -IsService : Set this flag if the application is a Windows Service.");
