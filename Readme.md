@@ -47,7 +47,40 @@ The exe installer and its uninstaller close a running copy of the product before
 
 Copies in other users' sessions (a hosted desktop, a push running as SYSTEM) cannot be asked to close, so they stop the install with exit code 3 rather than being killed with unsaved work; `-CloseOtherSessions` opts into killing them. Exit code 1 means the user cancelled at the prompt, 3 that a process could not be closed or belongs to another session, and 4 (uninstall) that some files were still in use and were left in place. The matching is done by a small PowerShell script the installer carries (`CloseRunningApp.ps1`, written next to the `.nsi`); where PowerShell cannot run the script (blocked, or refused by an execution policy), the installer proceeds as it did before this step existed.
 
+## msi and msix with nFPM (no WiX, runs on Linux)
 
+`-MsiBackend nfpm` builds the msi with goreleaser's [nFPM](https://nfpm.goreleaser.com) instead of WixSharp and WiX, and `-OutputType msix` builds an MSIX the same way. nFPM writes the Windows Installer database and the MSIX container itself, so neither needs WiX, Wine or Windows. msicreator writes an nFPM config for the build and runs `nfpm pkg`.
+
+Install nFPM 2.49 or later (`winget install goreleaser.nfpm`, `brew install goreleaser/tap/nfpm`, or a [release archive](https://github.com/goreleaser/nfpm/releases)). msicreator looks for it at `-NfpmPath`, then `NFPM_PATH`, then next to msicreator, then on the `PATH`.
+
+The `net8.0` build is the cross-platform one (Linux, macOS, Windows). It has no WixSharp, so nfpm is its default and only msi backend. The `net8.0-windows` and `net48` builds keep WixSharp as the default.
+
+```sh
+# Linux build server
+dotnet TownSuite.MsiCreator.dll -MsiBackend nfpm -CompanyName "Example" -Product "Example" -Version "1.0.0" -Src ./build.tar.zst -OutputDirectory ./out -MainExecutable "Example.exe" -ProductGuid "ee85df4f-6f19-4d3a-85bd-91b94657650f" -InstallScope perUser
+
+# MSIX (signed, so it can be installed): the PFX password is read from NFPM_PASSPHRASE
+NFPM_PASSPHRASE=... dotnet TownSuite.MsiCreator.dll -OutputType msix -Logo ./logo.png -SignPfx ./codesign.pfx -CompanyName "Example" -Product "Example" -Version "1.0.0" -Src ./build -OutputDirectory ./out -MainExecutable "Example.exe" -ProductGuid "ee85df4f-6f19-4d3a-85bd-91b94657650f"
+```
+
+| Option | Meaning |
+|---|---|
+| `-MsiBackend <wixsharp\|nfpm>` | What builds the msi. |
+| `-NfpmPath <path>` | The nfpm executable. |
+| `-InstallDir <folder>` | Install folder name, default the product name. `Company\Product` needs an nFPM release with [goreleaser/nfpm#1242](https://github.com/goreleaser/nfpm/pull/1242). |
+| `-ShortcutIcon <path\|none>` | Shortcut icon: an exe or dll with icon resources. Default: the main executable when it has an icon. |
+| `-Logo <png>` | MSIX package and tile logo (required for msix). |
+| `-SignPfx <path>` | Sign the msi or msix. The password comes from the `NFPM_PASSPHRASE` environment variable, never the command line. |
+| `-TimestampUrl <url>` | RFC 3161 timestamp server for the msi signature. |
+
+The nfpm msi uses `-ProductGuid` as its upgrade code, as WixSharp does. It differs from the WixSharp msi in these ways, and msicreator prints a warning for each that applies:
+
+- It installs to `%ProgramFiles%\<InstallDir>` or `%LOCALAPPDATA%\Programs\<InstallDir>` rather than `...\<Company>\<Product>`, so the first nfpm-built upgrade of an existing install moves it.
+- The install wizard is minimal (welcome and licence, progress, finish) with no folder choice; `msiexec INSTALLFOLDER=...` still sets the folder. An RTF licence is shown as plain text and is also installed as `EULA.txt`.
+- `perUserOrMachine` is built as per-machine; nFPM has no dual-scope package.
+- `-SideBySide` is not supported: nFPM packages always upgrade older versions.
+- Services get auto start, stop on upgrade and removal on uninstall, but not delayed auto start or restart-on-failure.
+- Shortcuts are advertised shortcuts.
 
 # MSI Info
 

@@ -2,7 +2,7 @@
 - name: "-OutputType"
   req: optional
   reqColor: "#9aa9b8"
-  desc: 'Installer format: "msi" (default) or "exe" for an NSIS executable.'
+  desc: 'Installer format: "msi" (default), "exe" for an NSIS executable, or "msix" (built with nFPM; needs -Logo).'
 - name: "-CompanyName"
   req: required
   reqColor: "#E48D1A"
@@ -47,6 +47,10 @@
   req: optional
   reqColor: "#9aa9b8"
   desc: "Update information URL recorded in Programs & Features."
+- name: "-MsiBackend"
+  req: optional
+  reqColor: "#9aa9b8"
+  desc: '"wixsharp" (default on Windows builds) or "nfpm": builds the msi with goreleaser nFPM, no WiX, so it runs on Linux.'
 - name: "-Help"
   req: optional
   reqColor: "#9aa9b8"

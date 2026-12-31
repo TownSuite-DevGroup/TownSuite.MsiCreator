@@ -2,7 +2,7 @@
 
 	<PropertyGroup>
 		<OutputType>Exe</OutputType>
-		<TargetFrameworks>net48;net8.0-windows</TargetFrameworks>
+		<TargetFrameworks>net48;net8.0-windows;net8.0</TargetFrameworks>
 		<ApplicationManifest>app.manifest</ApplicationManifest>
 		<PackAsTool>false</PackAsTool>
 		<ToolCommandName>townsuite-msicreator</ToolCommandName>
@@ -13,8 +13,16 @@
 		<PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
 	</ItemGroup>
 
-	<ItemGroup Condition="'$(TargetFramework)' != 'net48'">
+	<ItemGroup Condition="'$(TargetFramework)' == 'net8.0-windows'">
 		<PackageReference Include="WixSharp.Core" Version="2.7.7" />
+	</ItemGroup>
+
+	<!-- net8.0 is the cross-platform build (Linux, macOS, Windows): no WixSharp, so msi and msix come from nfpm. -->
+	<PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
+		<DefineConstants>$(DefineConstants);NO_WIXSHARP</DefineConstants>
+	</PropertyGroup>
+	<ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
+		<Compile Remove="MsiBuilder.cs" />
 	</ItemGroup>
 	<ItemGroup Condition="'$(TargetFramework)' == 'net48'">
 		<PackageReference Include="WixSharp.bin" Version="1.26.0" />
